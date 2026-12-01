@@ -35,7 +35,7 @@ class AppServiceProvider extends ServiceProvider
             return match ($driver) {
                 'log' => new LogPushSender,
                 'array' => new ArrayPushSender,
-                'fcm' => FcmPushSender::fromFile(
+                'fcm' => FcmPushSender::fromConfig(
                     (string) config('services.firebase.credentials'),
                     (int) config('services.firebase.timeout'),
                 ),

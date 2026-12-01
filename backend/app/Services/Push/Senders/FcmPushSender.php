@@ -26,9 +26,18 @@ class FcmPushSender implements PushSender
         private readonly int $timeout = 10,
     ) {}
 
-    public static function fromFile(string $path, int $timeout = 10): self
+    /**
+     * Compte de service Firebase : chemin d'un fichier JSON, ou contenu JSON
+     * lui-même (hébergeurs sans fichiers persistants, comme Railway).
+     */
+    public static function fromConfig(string $pathOrJson, int $timeout = 10): self
     {
-        $credentials = is_readable($path) ? json_decode((string) file_get_contents($path), true) : null;
+        $json = match (true) {
+            str_starts_with(ltrim($pathOrJson), '{') => $pathOrJson,
+            is_readable($pathOrJson) => (string) file_get_contents($pathOrJson),
+            default => '',
+        };
+        $credentials = json_decode($json, true);
 
         if (! is_array($credentials) || ! isset($credentials['project_id'], $credentials['client_email'], $credentials['private_key'])) {
             throw new RuntimeException('Compte de service Firebase introuvable ou invalide (FIREBASE_CREDENTIALS).');

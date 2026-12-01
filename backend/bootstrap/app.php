@@ -18,6 +18,11 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Hébergement derrière un proxy qui reçoit le HTTPS (Railway) : sans
+        // cela, les liens générés (styles du back-office, photos) seraient en
+        // http:// et bloqués par le navigateur.
+        $middleware->trustProxies(at: '*');
+
         $middleware->redirectGuestsTo(
             fn (Request $request) => $request->is('admin', 'admin/*') ? route('admin.login') : null,
         );

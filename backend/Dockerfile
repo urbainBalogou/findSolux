@@ -5,6 +5,7 @@
 #   scheduler de docker-compose.yml, à la racine du dépôt) ;
 # - « production » (par défaut) : code, dépendances et styles du back-office
 #   compris dans l'image. docker build -t findsolux-api backend
+#   Déploiement sur Railway : voir le README à la racine du dépôt.
 
 # 1. Base commune : PHP, Apache et les extensions de l'application.
 FROM php:8.3-apache AS base
@@ -30,6 +31,12 @@ ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
 RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-available/*.conf \
     && sed -ri -e 's!/var/www/!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/apache2.conf /etc/apache2/conf-available/*.conf \
     && a2enmod rewrite
+
+# Port d'écoute : 80 par défaut, ou celui que fournit l'hébergeur (Railway :
+# variable PORT). Apache lit ${PORT} au démarrage.
+ENV PORT=80
+RUN sed -ri -e 's/^Listen 80$/Listen ${PORT}/' /etc/apache2/ports.conf \
+    && sed -ri -e 's/<VirtualHost \*:80>/<VirtualHost *:${PORT}>/' /etc/apache2/sites-available/000-default.conf
 
 WORKDIR /var/www/html
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
@@ -68,3 +75,12 @@ COPY --from=assets /app/public/build ./public/build
 RUN composer dump-autoload --optimize --no-dev --no-interaction \
     && php artisan storage:link \
     && chown -R www-data:www-data storage bootstrap/cache
+
+# Démarrage : droits sur le volume des photos et caches de Laravel
+# (docker/entrypoint.sh), puis la commande : Apache par défaut, ou
+# « php artisan queue:work » et « php artisan schedule:work » pour les workers.
+COPY docker/entrypoint.sh /usr/local/bin/mecadispo-entrypoint
+RUN sed -i 's/\r$//' /usr/local/bin/mecadispo-entrypoint \
+    && chmod +x /usr/local/bin/mecadispo-entrypoint
+ENTRYPOINT ["mecadispo-entrypoint"]
+CMD ["apache2-foreground"]

@@ -58,7 +58,8 @@ return [
     ],
 
     'firebase' => [
-        // Fichier JSON du compte de service Firebase, hors Git.
+        // Compte de service Firebase, hors Git : chemin du fichier JSON, ou son
+        // contenu JSON lui-même (Railway et autres hébergeurs sans fichiers).
         'credentials' => env('FIREBASE_CREDENTIALS'),
         'timeout' => (int) env('FIREBASE_TIMEOUT', 10),
     ],
