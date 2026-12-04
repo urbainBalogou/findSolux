@@ -8,10 +8,15 @@ use App\Http\Controllers\Admin\PlatformSettingController;
 use App\Http\Controllers\Admin\RequestAcceptancePriceController;
 use App\Http\Controllers\Admin\SessionController;
 use App\Http\Controllers\GaragePageController;
+use App\Models\CommercialOffer;
 use Illuminate\Support\Facades\Route;
+use Illuminate\View\View;
 
-Route::get('/', function () {
-    return view('welcome');
+Route::get('/', function (): View {
+    return view('welcome', [
+        'offerGroups' => CommercialOffer::activeCatalog()->groupBy('type.value'),
+        'downloadUrl' => config('findsolux.app_download_url'),
+    ]);
 });
 
 // Page web publique d'un garage (R4), partagée depuis l'application.

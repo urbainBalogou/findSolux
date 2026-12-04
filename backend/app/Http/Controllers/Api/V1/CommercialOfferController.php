@@ -15,15 +15,7 @@ class CommercialOfferController extends Controller
      */
     public function __invoke(RequestPricing $pricing): AnonymousResourceCollection
     {
-        $offers = CommercialOffer::query()
-            ->where('is_active', true)
-            ->get()
-            ->sortBy(fn (CommercialOffer $offer): array => [
-                $offer->type->sortOrder(),
-                $offer->position,
-                $offer->id,
-            ])
-            ->values();
+        $offers = CommercialOffer::activeCatalog();
 
         return CommercialOfferResource::collection($offers)->additional([
             'meta' => [

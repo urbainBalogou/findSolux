@@ -108,21 +108,28 @@ iOS (plus tard) : client OAuth « iOS », `--dart-define=GOOGLE_IOS_CLIENT_ID=�
 1. Créer un projet Firebase et y ajouter l'application Android `com.mecadispo.app`.
 2. Télécharger `google-services.json` dans `mobile/android/app/` (ignoré par Git). Le plugin Gradle n'est appliqué que si ce fichier existe.
 3. Dans Firebase, « Paramètres du projet » → « Comptes de service » → générer une clé privée (JSON). La placer sur le serveur hors du dépôt (par exemple `backend/storage/firebase/credentials.json`, ignoré par Git).
-4. Dans `backend/.env` : `PUSH_DRIVER=fcm` et `FIREBASE_CREDENTIALS=` le chemin absolu de ce fichier, ou bien son contenu JSON lui-même (hébergeur sans fichiers, comme Railway).
+4. Dans `backend/.env` : `PUSH_DRIVER=fcm` et `FIREBASE_CREDENTIALS=` le chemin absolu de ce fichier. Avec Docker, c'est le chemin vu par le conteneur : `/var/www/html/storage/firebase/credentials.json`. Sur un hébergeur sans fichiers comme Railway, on met à la place le contenu JSON lui-même (voir « Déployer sur Railway »).
 
 Sans Firebase, l'application fonctionne : les écrans « Demandes » et « Signal de détresse » se rafraîchissent d'eux-mêmes, mais rien n'arrive application fermée.
 
 ## Déployer sur Railway
 
-L'API, le back-office, la file d'attente et les tâches planifiées tournent à partir de la même image : [backend/Dockerfile](backend/Dockerfile), cible de production par défaut. L'image écoute sur le port fourni par Railway (`PORT`). Au démarrage, elle donne les droits sur le volume des photos et met en cache la configuration ([backend/docker/entrypoint.sh](backend/docker/entrypoint.sh)). Les réglages se font dans l'interface de Railway : les fichiers `railway.json` sont dépréciés.
+Deux services suffisent : MySQL, et un service « findSolux » pour l'API, le back-office, les notifications push et les tâches planifiées. Son image est [backend/Dockerfile](backend/Dockerfile), cible de production par défaut. Elle écoute sur le port donné par la variable `PORT`. Au démarrage, [backend/docker/entrypoint.sh](backend/docker/entrypoint.sh) :
+- ne garde que le module MPM « prefork » d'Apache. Sur Railway, un second module réapparaît au lancement et Apache s'arrête (« AH00534: More than one MPM loaded ») ;
+- donne les droits sur le volume des photos ;
+- met en cache la configuration ;
+- lance les tâches planifiées en arrière-plan, à côté d'Apache (renouvellements, rappels et échéances des offres, demandes sans réponse).
+
+Les réglages se font dans l'interface de Railway : les fichiers `railway.json` sont dépréciés. Railway lance les commandes saisies dans l'interface sans shell. Une commande qui enchaîne avec `&&` doit donc être écrite `/bin/sh -c "…"`.
 
 1. **Projet** : créer un projet Railway relié au dépôt GitHub, puis ajouter une base **MySQL** (New → Database → MySQL).
-2. **Service « api »**, créé à partir du dépôt :
+2. **Service « findSolux »**, créé à partir du dépôt :
    - Settings → Source → *Root Directory* : `/backend`. Railway trouve le Dockerfile.
    - *Watch Paths* : `/backend/**`, pour ne pas redéployer à chaque changement de l'application mobile.
-   - Deploy → *Pre-deploy Command* : `php artisan migrate --force && php artisan db:seed --force`. Les référentiels peuvent être rejoués sans doublons.
+   - Deploy → *Pre-deploy Command* : `/bin/sh -c "php artisan migrate --force && php artisan db:seed --force"`. Les référentiels peuvent être rejoués sans doublons. Sans cette commande, rien n'est créé dans la base (erreur « Table 'railway.sessions' doesn't exist »).
+   - Deploy → *Custom Start Command* : laisser vide. Elle remplacerait le script de démarrage.
    - Deploy → *Healthcheck Path* : `/up`.
-   - Networking → *Generate Domain*. Laisser Railway choisir le port.
+   - Networking → *Generate Domain*, port **8080** (le même que la variable `PORT` ci-dessous).
    - **Volume** (clic droit sur le service → Attach Volume), monté sur `/var/www/html/storage/app/public` : sans lui, les photos des garages sont perdues à chaque déploiement. Une seule instance du service, car le volume ne se partage pas.
    - **Variables** (éditeur brut) :
 
@@ -130,8 +137,9 @@ L'API, le back-office, la file d'attente et les tâches planifiées tournent à 
      APP_NAME=MecaDispo
      APP_ENV=production
      APP_DEBUG=false
-     APP_KEY=base64:...                      # docker compose exec api php artisan key:generate --show
+     APP_KEY=base64:...
      APP_URL=https://${{RAILWAY_PUBLIC_DOMAIN}}
+     PORT=8080
      APP_LOCALE=fr
      APP_FALLBACK_LOCALE=fr
      LOG_CHANNEL=stderr
@@ -141,22 +149,30 @@ L'API, le back-office, la file d'attente et les tâches planifiées tournent à 
      SESSION_DRIVER=database
      SESSION_SECURE_COOKIE=true
      CACHE_STORE=database
-     QUEUE_CONNECTION=database
+     QUEUE_CONNECTION=deferred
      GOOGLE_SIGN_IN_CLIENT_IDS=...apps.googleusercontent.com
      GOOGLE_MAPS_SERVER_KEY=...
      FEDAPAY_ENVIRONMENT=sandbox
      FEDAPAY_SECRET_KEY=...
      FEDAPAY_WEBHOOK_SECRET=...
-     PUSH_DRIVER=fcm
-     FIREBASE_CREDENTIALS={ ...contenu du JSON du compte de service Firebase... }
+     PUSH_DRIVER=log
+     FIREBASE_TIMEOUT=3
      ```
 
-     Sans Firebase pour l'instant : `PUSH_DRIVER=log` et pas de `FIREBASE_CREDENTIALS`.
-3. **Services « queue » et « scheduler »** : même dépôt, même *Root Directory* et mêmes *Watch Paths*, mêmes variables. Ils n'ont ni domaine, ni volume, ni *Pre-deploy Command*, ni *Healthcheck Path*. Leur *Custom Start Command* :
-   - queue : `php artisan queue:work --tries=3 --max-time=3600` (notifications push) ;
-   - scheduler : `php artisan schedule:work` (renouvellements, rappels et échéances des offres, demandes sans réponse).
-4. **Compte du back-office**, une seule fois : avec la CLI Railway, `railway ssh` sur le service « api », puis `php artisan admin:create admin@exemple.tg --name="Nom Prénom" --password="..."`.
-5. **Après le premier déploiement** :
+     - `QUEUE_CONNECTION=deferred` : les notifications push partent après la réponse, sans service de file d'attente. Un envoi qui échoue est noté dans les journaux et n'est pas réessayé.
+     - `APP_KEY` : une clé propre à la production, pas celle du poste. Pour la générer sans PHP, dans PowerShell : `$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); "base64:" + [Convert]::ToBase64String($b)`. Avec Docker : `docker compose exec api php artisan key:generate --show`.
+     - `DB_URL` : `MySQL` est le nom du service de base de données dans le projet Railway.
+     - **Firebase**, quand le projet existe :
+       - passer `PUSH_DRIVER` à `fcm` ;
+       - ajouter `FIREBASE_CREDENTIALS` avec le bouton **+ New Variable**, plutôt que dans l'éditeur brut, car le JSON tient sur plusieurs lignes ;
+       - y coller tout le contenu du fichier JSON du compte de service (étape 3 de « Notifications push »).
+3. **Compte du back-office**, une seule fois : avec la CLI Railway, `railway ssh` sur le service « findSolux », puis `php artisan admin:create admin@exemple.tg --name="Nom Prénom" --password="..."`.
+4. **Après le premier déploiement** :
    - FedaPay : adresse du webhook `https://<domaine>/api/v1/payments/fedapay/webhook` ;
    - clé Google Maps serveur : remplacer la restriction par adresse IP, que Railway ne fixe pas, par une restriction par API (Places) ;
    - application mobile : `flutter build apk --dart-define=API_BASE_URL=https://<domaine>/api/v1`.
+
+**Plus tard, si le trafic augmente** : ajouter un service « queue » sur le même dépôt et le même *Root Directory*, sans domaine ni volume.
+- `QUEUE_CONNECTION=database` sur les deux services.
+- Variables de « queue » : les mêmes que « findSolux », sans `PORT`, et `APP_URL=https://${{findSolux.RAILWAY_PUBLIC_DOMAIN}}`.
+- *Custom Start Command* de « queue » : `/bin/sh -c "while true; do php artisan queue:work --tries=3 --max-time=3600; sleep 3; done"`. La boucle est nécessaire : le worker s'arrête sans erreur au bout d'une heure, ou si MySQL redémarre, et Railway ne relance par défaut que les arrêts en erreur.

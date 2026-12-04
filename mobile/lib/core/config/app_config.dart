@@ -5,7 +5,7 @@ abstract final class AppConfig {
   static const apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
     // defaultValue: 'http://10.0.2.2:8000/api/v1',
-    defaultValue: 'http://127.0.0.1:8000/api/v1',
+    defaultValue: 'https://findsolux-production.up.railway.app/api/v1',
   );
 
   /// Identifiant client OAuth de type « Application Web » (ADR-017) : le jeton

@@ -6,6 +6,7 @@ use App\Enums\CommercialOfferType;
 use App\Enums\DurationUnit;
 use Database\Factories\CommercialOfferFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -17,6 +18,20 @@ class CommercialOffer extends Model
 {
     /** @use HasFactory<CommercialOfferFactory> */
     use HasFactory;
+
+    /** @return Collection<int, self> */
+    public static function activeCatalog(): Collection
+    {
+        return self::query()
+            ->where('is_active', true)
+            ->get()
+            ->sortBy(fn (self $offer): array => [
+                $offer->type->sortOrder(),
+                $offer->position,
+                $offer->id,
+            ])
+            ->values();
+    }
 
     public function durationLabel(): string
     {

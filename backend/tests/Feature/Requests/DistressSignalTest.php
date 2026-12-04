@@ -10,11 +10,15 @@ use App\Models\Wallet;
 use App\Notifications\DistressSignalAccepted;
 use App\Notifications\DistressSignalReceived;
 use App\Notifications\DistressSignalUnanswered;
+use App\Services\Push\PushMessage;
+use App\Services\Push\PushSender;
 use App\Services\Settings\PlatformSettings;
 use Database\Seeders\ReferenceDataSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\TestResponse;
+use RuntimeException;
 use Tests\TestCase;
 
 class DistressSignalTest extends TestCase
@@ -105,6 +109,36 @@ class DistressSignalTest extends TestCase
         Notification::assertSentTo($near->owner, DistressSignalReceived::class);
         Notification::assertSentTo($wideArea->owner, DistressSignalReceived::class);
         Notification::assertNotSentTo([$tooFar->owner, $notTravelling->owner, $noMembership->owner], DistressSignalReceived::class);
+    }
+
+    public function test_a_push_outage_neither_fails_the_signal_nor_stops_the_other_alerts(): void
+    {
+        // Réglage de production sans service de file d'attente.
+        config(['queue.default' => 'deferred']);
+        $this->garageAt(1, 5)->owner->deviceTokens()->create(['token' => 'near', 'platform' => 'android']);
+        $this->garageAt(2, 5)->owner->deviceTokens()->create(['token' => 'far', 'platform' => 'android']);
+        $sender = new class implements PushSender
+        {
+            /** @var list<list<string>> */
+            public array $attempts = [];
+
+            public function send(array $tokens, PushMessage $message): void
+            {
+                $this->attempts[] = $tokens;
+
+                throw new RuntimeException('Firebase indisponible.');
+            }
+        };
+        $this->app->instance(PushSender::class, $sender);
+        Exceptions::fake([RuntimeException::class]);
+
+        $this->sendSignal()
+            ->assertCreated()
+            ->assertJsonPath('data.status', 'open');
+
+        $this->assertDatabaseCount('distress_signals', 1);
+        $this->assertEqualsCanonicalizing([['near'], ['far']], $sender->attempts);
+        Exceptions::assertReported(RuntimeException::class);
     }
 
     public function test_the_wait_time_comes_from_the_platform_settings(): void

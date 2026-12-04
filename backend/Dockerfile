@@ -76,9 +76,9 @@ RUN composer dump-autoload --optimize --no-dev --no-interaction \
     && php artisan storage:link \
     && chown -R www-data:www-data storage bootstrap/cache
 
-# Démarrage : droits sur le volume des photos et caches de Laravel
-# (docker/entrypoint.sh), puis la commande : Apache par défaut, ou
-# « php artisan queue:work » et « php artisan schedule:work » pour les workers.
+# Démarrage (docker/entrypoint.sh) : droits sur le volume des photos, caches de
+# Laravel et tâches planifiées, puis la commande : Apache par défaut, ou
+# « php artisan queue:work » pour un service de file d'attente.
 COPY docker/entrypoint.sh /usr/local/bin/mecadispo-entrypoint
 RUN sed -i 's/\r$//' /usr/local/bin/mecadispo-entrypoint \
     && chmod +x /usr/local/bin/mecadispo-entrypoint
