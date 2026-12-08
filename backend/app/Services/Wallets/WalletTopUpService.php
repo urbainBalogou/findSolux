@@ -27,14 +27,14 @@ class WalletTopUpService
         WalletPaymentMethod $paymentMethod,
         string $phone,
     ): WalletTopUp {
-        $topUp = $this->wallets->walletFor($user)->topUps()->create([
+        $topUp = DB::transaction(fn (): WalletTopUp => $this->wallets->lockFor($user)->topUps()->create([
             'public_id' => (string) Str::uuid(),
             'amount_xof' => $amountXof,
             'status' => WalletTopUpStatus::Pending,
             'payment_method' => $paymentMethod,
             'provider' => 'fedapay',
             'expires_at' => now()->addDay(),
-        ]);
+        ]), 3);
 
         try {
             $transaction = $this->fedaPay->createTransaction($topUp, $user, $phone);

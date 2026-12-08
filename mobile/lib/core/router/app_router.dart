@@ -56,6 +56,11 @@ abstract final class AppRoutes {
   /// Équipe du garage (employés et répondeurs), gérée par le garagiste.
   static const proTeam = '/pro/equipe';
   static const proRequests = '/pro/demandes';
+  static String contactRequestsLocation({String? requestId}) => Uri(
+    path: proRequests,
+    queryParameters: {'contact': requestId ?? ''},
+  ).toString();
+
   static const proBusiness = '/pro/fiche';
   static const proBusinessInfo = '/pro/fiche/informations';
   static const proBusinessServices = '/pro/fiche/services';
@@ -117,9 +122,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       }
       // Un compte d'équipe ne sert qu'à répondre aux demandes de son garage.
       if (user.isTeamMember) {
+        if (path == AppRoutes.proRequests) {
+          return state.uri.replace(path: AppRoutes.teamRequests).toString();
+        }
         return path == AppRoutes.teamRequests ? null : AppRoutes.teamRequests;
       }
-      if (path == AppRoutes.teamRequests) return AppRoutes.proRequests;
+      if (path == AppRoutes.teamRequests) {
+        return state.uri.replace(path: AppRoutes.proRequests).toString();
+      }
       // Le garage qui accepte une demande paie pour joindre le client : le
       // compte ne sert qu'une fois le numéro saisi.
       if (!user.hasPhone) {
@@ -201,7 +211,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             const ProHomeScreen(),
             routes: [_page('equipe', const TeamScreen())],
           ),
-          _branch(AppRoutes.proRequests, const ProRequestsScreen()),
+          StatefulShellBranch(routes: [_requestsPage(AppRoutes.proRequests)]),
           _branch(
             AppRoutes.proBusiness,
             const ProBusinessScreen(),
@@ -237,13 +247,19 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.teamMemberLogin,
         builder: (context, state) => const TeamMemberLoginScreen(),
       ),
-      GoRoute(
-        path: AppRoutes.teamRequests,
-        builder: (context, state) => const ProRequestsScreen(),
-      ),
+      _requestsPage(AppRoutes.teamRequests),
     ],
   );
 });
+
+GoRoute _requestsPage(String path) {
+  return GoRoute(
+    path: path,
+    builder: (context, state) => ProRequestsScreen(
+      contactRequestId: state.uri.queryParameters['contact'],
+    ),
+  );
+}
 
 StatefulShellBranch _branch(
   String path,

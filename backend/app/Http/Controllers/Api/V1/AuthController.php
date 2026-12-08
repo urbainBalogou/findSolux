@@ -11,7 +11,9 @@ use App\Services\Auth\GoogleIdTokenVerifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
@@ -26,20 +28,31 @@ class AuthController extends Controller
     {
         $identity = $this->google->verify($request->validated('id_token'));
 
-        $user = User::query()->where('google_id', $identity->subject)->first() ?? new User;
-        $user->forceFill([
-            'google_id' => $identity->subject,
-            'email' => $identity->email,
-            'name' => $user->name ?? $identity->name,
-            'last_seen_at' => now(),
-        ])->save();
+        return DB::transaction(function () use ($identity, $request): JsonResponse {
+            $user = User::query()->where('google_id', $identity->subject)->lockForUpdate()->first();
+            if ($user === null && $identity->googleControlsEmail()) {
+                $user = User::query()
+                    ->where('invited_google_email', Str::lower($identity->email))
+                    ->whereNull('google_id')
+                    ->lockForUpdate()
+                    ->first();
+            }
+            $user ??= new User;
 
-        $token = $user->createToken($request->validated('device_name') ?? 'mobile');
+            if ($user->disabled_at !== null) {
+                return $this->disabledAccount();
+            }
 
-        return response()->json([
-            'token' => $token->plainTextToken,
-            'user' => new UserResource($user),
-        ]);
+            $user->forceFill([
+                'google_id' => $identity->subject,
+                'invited_google_email' => null,
+                'email' => $identity->email,
+                'name' => $user->name ?? $identity->name,
+                'last_seen_at' => now(),
+            ])->save();
+
+            return $this->session($user, $request->validated('device_name'));
+        }, 3);
     }
 
     /**
@@ -48,29 +61,48 @@ class AuthController extends Controller
      */
     public function teamMember(TeamMemberLoginRequest $request): JsonResponse
     {
-        $member = User::query()
-            ->whereNotNull('team_business_id')
-            ->where('username', $request->username())
-            ->first();
+        return DB::transaction(function () use ($request): JsonResponse {
+            $member = User::query()
+                ->whereNotNull('team_business_id')
+                ->where('username', $request->username())
+                ->lockForUpdate()
+                ->first();
 
-        if ($member === null || ! Hash::check($request->validated('password'), $member->password)) {
-            throw ValidationException::withMessages(['username' => 'Identifiant ou mot de passe incorrect.']);
-        }
+            if ($member === null || ! Hash::check($request->validated('password'), $member->password)) {
+                throw ValidationException::withMessages(['username' => 'Identifiant ou mot de passe incorrect.']);
+            }
 
-        if (! $member->teamBusiness->isActiveTeamMember($member)) {
-            return response()->json([
-                'message' => 'Votre accès est suspendu : le pack Équipe du garage a expiré. Prévenez le responsable du garage.',
-                'code' => 'team_member_suspended',
-            ], 403);
-        }
+            if ($member->disabled_at !== null) {
+                return $this->disabledAccount();
+            }
 
-        $member->forceFill(['last_seen_at' => now()])->save();
-        $token = $member->createToken($request->validated('device_name') ?? 'mobile');
+            if (! $member->teamBusiness->isActiveTeamMember($member)) {
+                return response()->json([
+                    'message' => 'Votre accès est suspendu : le pack Équipe du garage a expiré. Prévenez le responsable du garage.',
+                    'code' => 'team_member_suspended',
+                ], 403);
+            }
 
+            $member->forceFill(['last_seen_at' => now()])->save();
+
+            return $this->session($member, $request->validated('device_name'));
+        }, 3);
+    }
+
+    private function session(User $user, ?string $deviceName): JsonResponse
+    {
         return response()->json([
-            'token' => $token->plainTextToken,
-            'user' => new UserResource($member),
+            'token' => $user->createToken($deviceName ?? 'mobile')->plainTextToken,
+            'user' => new UserResource($user),
         ]);
+    }
+
+    private function disabledAccount(): JsonResponse
+    {
+        return response()->json([
+            'message' => 'Ce compte est désactivé. Contactez le support.',
+            'code' => 'account_disabled',
+        ], 403);
     }
 
     public function logout(Request $request): Response

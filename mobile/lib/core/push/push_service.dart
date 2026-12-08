@@ -4,10 +4,12 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/auth/application/auth_controller.dart';
+import '../../features/garage/data/garage_repository.dart';
 import '../../features/pro/application/my_business_controller.dart';
 import '../../features/pro/data/subscription_repository.dart';
 import '../../features/requests/data/requests_repository.dart';
@@ -38,13 +40,13 @@ class PushService {
     if (_started) return;
     try {
       await Firebase.initializeApp();
-    } on Object {
+    } on Object catch (error) {
+      _logFirebaseError('initialisation', error);
       return;
     }
     _started = true;
 
     final messaging = FirebaseMessaging.instance;
-    await messaging.requestPermission();
 
     _ref.listen(authControllerProvider.select((auth) => auth.value?.user.id), (
       _,
@@ -58,8 +60,7 @@ class PushService {
     // à adopter avec l'envoi serveur correspondant.
     // ignore: deprecated_member_use
     messaging.onTokenRefresh.listen(_register);
-    // ignore: deprecated_member_use
-    unawaited(messaging.getToken().then(_register, onError: (Object _) {}));
+    unawaited(_initializeRegistration(messaging));
 
     FirebaseMessaging.onMessage.listen(_showInApp);
     FirebaseMessaging.onMessageOpenedApp.listen(
@@ -67,6 +68,29 @@ class PushService {
     );
     final initial = await messaging.getInitialMessage();
     if (initial != null) _open(initial.data);
+  }
+
+  Future<void> _initializeRegistration(FirebaseMessaging messaging) async {
+    try {
+      final settings = await messaging.requestPermission();
+      if (settings.authorizationStatus == AuthorizationStatus.denied) {
+        debugPrint('Push : autorisation de notification refusée.');
+      }
+    } on Object catch (error) {
+      _logFirebaseError('demande d’autorisation', error);
+    }
+
+    try {
+      // ignore: deprecated_member_use
+      await _register(await messaging.getToken());
+    } on Object catch (error) {
+      _logFirebaseError('obtention du jeton', error);
+    }
+  }
+
+  void _logFirebaseError(String stage, Object error) {
+    final code = error is FirebaseException ? error.code : error.runtimeType;
+    debugPrint('Push : $stage en échec ($code).');
   }
 
   /// À la déconnexion, tant que le jeton de session est valable.
@@ -96,13 +120,15 @@ class PushService {
               'platform': Platform.isIOS ? 'ios' : 'android',
             },
           );
-    } on DioException {
-      // Nouvel essai au prochain démarrage ou changement de jeton.
+      if (kDebugMode) debugPrint('Push : appareil enregistré auprès de l’API.');
+    } on DioException catch (error) {
+      final reason = error.response?.statusCode ?? error.type.name;
+      debugPrint('Push : enregistrement de l’appareil en échec ($reason).');
     }
   }
 
   void _showInApp(RemoteMessage message) {
-    _refreshFor(message.data['type']);
+    _refreshFor(message.data);
     final notification = message.notification;
     if (notification == null) return;
     _ref
@@ -124,11 +150,14 @@ class PushService {
         );
   }
 
-  void _refreshFor(Object? type) {
-    switch (type) {
+  void _refreshFor(Map<String, dynamic> data) {
+    switch (data['type']) {
       case 'distress_signal' || 'contact_request':
         _ref.invalidate(requestInboxProvider);
       case 'contact_request_answered':
+        if (data['business_slug'] case final String slug) {
+          _ref.invalidate(garageDetailProvider(slug));
+        }
         _ref
           ..invalidate(savedGaragesProvider)
           ..invalidate(myContactRequestsProvider);
@@ -140,12 +169,15 @@ class PushService {
   }
 
   void _open(Map<String, dynamic> data) {
+    _refreshFor(data);
     final router = _ref.read(routerProvider);
     final id = data['id'] as String?;
 
     switch (data['type']) {
-      case 'distress_signal' || 'contact_request':
+      case 'distress_signal':
         router.go(AppRoutes.proRequests);
+      case 'contact_request':
+        router.go(AppRoutes.contactRequestsLocation(requestId: id));
       case 'distress_signal_accepted' || 'distress_signal_unanswered':
         router.push(AppRoutes.distressSignalLocation(signalId: id));
       case 'contact_request_answered'

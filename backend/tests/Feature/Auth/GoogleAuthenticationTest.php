@@ -105,6 +105,47 @@ class GoogleAuthenticationTest extends TestCase
         ]);
     }
 
+    public function test_the_first_google_sign_in_links_a_prepared_account_by_verified_gmail_address(): void
+    {
+        $this->fakeGoogleCertificates();
+        $prepared = User::factory()->create([
+            'google_id' => null,
+            'email' => 'kossi.mensah@gmail.com',
+            'invited_google_email' => 'kossi.mensah@gmail.com',
+        ]);
+
+        $this->signIn($this->idToken())->assertOk()->assertJsonPath('user.id', $prepared->id);
+        $this->assertSame(self::SUBJECT, $prepared->refresh()->google_id);
+        $this->assertNull($prepared->invited_google_email);
+        $this->assertDatabaseCount('users', 1);
+    }
+
+    public function test_a_non_google_email_without_a_hosted_domain_cannot_claim_a_prepared_account(): void
+    {
+        $this->fakeGoogleCertificates();
+        $prepared = User::factory()->create([
+            'google_id' => null,
+            'email' => 'kossi@example.com',
+            'invited_google_email' => 'kossi@example.com',
+        ]);
+
+        $this->signIn($this->idToken(['email' => 'kossi@example.com']))->assertOk();
+        $this->assertDatabaseHas('users', [
+            'id' => $prepared->id,
+            'google_id' => null,
+            'invited_google_email' => 'kossi@example.com',
+        ]);
+    }
+
+    public function test_a_disabled_google_account_cannot_create_a_new_session(): void
+    {
+        $this->fakeGoogleCertificates();
+        User::factory()->create(['google_id' => self::SUBJECT, 'disabled_at' => now()]);
+
+        $this->signIn($this->idToken())->assertForbidden()->assertJsonPath('code', 'account_disabled');
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+    }
+
     public function test_a_first_google_sign_in_creates_the_account_and_returns_a_token(): void
     {
         $this->fakeGoogleCertificates();

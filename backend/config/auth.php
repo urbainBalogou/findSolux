@@ -4,6 +4,7 @@ use App\Models\Admin;
 use App\Models\User;
 
 return [
+    'management_email' => env('ADMIN_MANAGEMENT_EMAIL'),
 
     /*
     |--------------------------------------------------------------------------

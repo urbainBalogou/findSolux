@@ -11,5 +11,12 @@ final readonly class GoogleIdentity
         public string $subject,
         public string $email,
         public ?string $name,
+        public ?string $hostedDomain = null,
     ) {}
+
+    public function googleControlsEmail(): bool
+    {
+        return str_ends_with(strtolower($this->email), '@gmail.com')
+            || ($this->hostedDomain !== null && $this->hostedDomain !== '');
+    }
 }

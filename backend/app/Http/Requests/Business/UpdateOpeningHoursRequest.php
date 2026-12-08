@@ -11,6 +11,13 @@ use Illuminate\Validation\Validator;
  */
 class UpdateOpeningHoursRequest extends FormRequest
 {
+    protected function prepareForValidation(): void
+    {
+        if ($this->routeIs('admin.businesses.hours') && ! $this->has('opening_hours')) {
+            $this->merge(['opening_hours' => []]);
+        }
+    }
+
     /**
      * @return array<string, mixed>
      */

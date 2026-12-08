@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Business;
 
+use Illuminate\Database\Query\Builder;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -16,14 +17,20 @@ class UpdateBusinessServicesRequest extends FormRequest
      */
     public function rules(): array
     {
-        $business = $this->user()->business;
+        $admin = $this->routeIs('admin.businesses.services');
+        $business = $admin ? $this->route('business') : $this->user()->business;
+        $existingServices = $admin ? $business->services()->pluck('service_id')->all() : [];
 
         return [
             'services' => ['required', 'array', 'min:1', 'max:60'],
             'services.*.service_id' => [
                 'required',
                 'integer',
-                Rule::exists('services', 'id')->where('is_active', true)->where('trade_id', $business?->trade_id),
+                Rule::exists('services', 'id')->where('trade_id', $business?->trade_id)->where(
+                    fn (Builder $query) => $query->where(
+                        fn (Builder $eligible) => $eligible->where('is_active', true)->orWhereIn('id', $existingServices),
+                    ),
+                ),
             ],
             // Un prix propre à un véhicule n'a de sens que pour un véhicule pris en charge.
             'services.*.vehicle_type_id' => [

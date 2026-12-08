@@ -34,36 +34,60 @@ void main() {
   FakeGarageRepository inContact({GarageContact contact = garageContact}) =>
       FakeGarageRepository({'garage-1': publicGarage(contact: contact)});
 
-  testWidgets('sans contact, le numéro est masqué et se demande au garage', (
+  testWidgets('Contacter envoie la demande et la fiche attend son acceptation', (
     tester,
   ) async {
     final requests = FakeRequestsRepository();
     final garages = FakeGarageRepository();
+    final launcher = FakeContactLauncher();
     await openGarage(
       tester,
       garages: garages,
       requests: requests,
+      launcher: launcher,
       loggedIn: true,
     );
 
     expect(find.widgetWithText(FilledButton, 'Appeler'), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'WhatsApp'), findsNothing);
     expect(find.textContaining('90 12 34 56'), findsNothing);
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Demander le contact'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Vidange demain ?');
-    await tester.tap(find.text('Envoyer la demande'));
+    garages.garages['garage-1'] = publicGarage(hasPendingContactRequest: true);
+    await tester.tap(find.widgetWithText(FilledButton, 'Contacter'));
     await tester.pumpAndSettle();
 
-    expect(requests.contactRequests, ['garage-1 Vidange demain ?']);
+    expect(requests.contactRequests, ['garage-1']);
     expect(
       find.text(
         'Demande envoyée. Vous serez prévenu dès que le garage répond.',
       ),
       findsOneWidget,
     );
-    // La fiche est rechargée pour afficher la demande en attente.
     expect(garages.fetches, ['garage-1', 'garage-1']);
+    expect(
+      find.widgetWithText(FilledButton, 'Demande envoyée'),
+      findsOneWidget,
+    );
+    expect(find.widgetWithText(FilledButton, 'Appeler'), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'WhatsApp'), findsNothing);
+    expect(launcher.opened, isEmpty);
+
+    garages.garages['garage-1'] = publicGarage(contact: garageContact);
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pumpAndSettle();
+
+    expect(find.widgetWithText(FilledButton, 'Demande envoyée'), findsNothing);
+    expect(launcher.opened, isEmpty);
+    await tester.tap(find.widgetWithText(FilledButton, 'Appeler'));
+    await tester.tap(find.widgetWithText(FilledButton, 'WhatsApp'));
+    await tester.pumpAndSettle();
+    expect(launcher.opened, [
+      'appel +22890123456',
+      'whatsapp +22890123456 Bonjour Garage de la Paix, je vous ai trouvé sur MecaDispo.',
+    ]);
+
+    await tester.pump(const Duration(seconds: 15));
+    expect(garages.fetches, ['garage-1', 'garage-1', 'garage-1']);
   });
 
   testWidgets('demander le contact sans être connecté ouvre la connexion', (
@@ -72,7 +96,7 @@ void main() {
     final requests = FakeRequestsRepository();
     await openGarage(tester, requests: requests);
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Demander le contact'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Contacter'));
     await tester.pumpAndSettle();
 
     expect(find.text('Continuer avec Google'), findsOneWidget);

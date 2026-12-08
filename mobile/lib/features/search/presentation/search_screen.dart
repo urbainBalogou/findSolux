@@ -11,6 +11,7 @@ import '../application/search_controller.dart';
 import '../domain/search_models.dart';
 import '../../../core/formatting/distance_format.dart';
 import '../../../core/maps/native_map.dart';
+import '../../../core/theme/map_styles.dart';
 import 'widgets/garage_results_panel.dart';
 import 'widgets/place_search_bar.dart';
 import 'widgets/search_filters.dart';
@@ -205,6 +206,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           Positioned.fill(
             child: ref.watch(nativeMapEnabledProvider)
                 ? GoogleMap(
+                    style: Theme.of(context).brightness == Brightness.dark
+                        ? AppMapStyles.dark
+                        : null,
                     initialCameraPosition: const CameraPosition(
                       target: _lome,
                       zoom: 13,
@@ -231,7 +235,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     onCameraMove: (position) => _cameraTarget = position.target,
                     onCameraIdle: _onCameraIdle,
                   )
-                : const ColoredBox(color: Color(0xFFE8EAE6)),
+                : ColoredBox(
+                    color: Theme.of(context).colorScheme.surfaceContainer,
+                  ),
           ),
           SafeArea(
             child: Padding(

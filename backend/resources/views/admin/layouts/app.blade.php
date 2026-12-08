@@ -11,7 +11,7 @@
     </head>
     <body class="min-h-screen bg-slate-50 text-slate-950 antialiased">
         <div class="min-h-screen lg:grid lg:grid-cols-[17rem_1fr]">
-            <aside class="border-b border-slate-200 bg-slate-950 px-5 py-5 text-white lg:sticky lg:top-0 lg:h-screen lg:border-r lg:border-b-0 lg:px-6 lg:py-8">
+            <aside class="border-b border-slate-200 bg-slate-950 px-5 py-5 text-white lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto lg:border-r lg:border-b-0 lg:px-6 lg:py-8">
                 <div class="flex items-center justify-between gap-4 lg:block">
                     <a href="{{ route('admin.dashboard') }}" class="flex items-center gap-3">
                         <span class="grid size-10 place-items-center rounded-xl bg-amber-400 font-black text-slate-950">fS</span>
@@ -49,6 +49,15 @@
                         'bg-amber-400 text-slate-950' => request()->routeIs('admin.businesses.*'),
                         'text-slate-300 hover:bg-slate-900 hover:text-white' => ! request()->routeIs('admin.businesses.*'),
                     ])>Garages et adhésions</a>
+                    @can('manage-platform-records')
+                        @foreach (['users' => 'Utilisateurs', 'wallets' => 'Portefeuilles'] as $section => $label)
+                            <a href="{{ route("admin.{$section}.index") }}" @class([
+                                'whitespace-nowrap rounded-xl px-4 py-3 text-sm font-semibold transition',
+                                'bg-amber-400 text-slate-950' => request()->routeIs("admin.{$section}.*"),
+                                'text-slate-300 hover:bg-slate-900 hover:text-white' => ! request()->routeIs("admin.{$section}.*"),
+                            ])>{{ $label }}</a>
+                        @endforeach
+                    @endcan
                     <a href="{{ route('admin.settings.edit') }}" @class([
                         'whitespace-nowrap rounded-xl px-4 py-3 text-sm font-semibold transition',
                         'bg-amber-400 text-slate-950' => request()->routeIs('admin.settings.*'),
@@ -56,7 +65,7 @@
                     ])>Paramètres</a>
                 </nav>
 
-                <div class="absolute bottom-8 hidden w-[14rem] border-t border-slate-800 pt-5 lg:block">
+                <div class="mt-8 hidden border-t border-slate-800 pt-5 lg:block">
                     <p class="truncate text-sm font-semibold">{{ auth('admin')->user()->name }}</p>
                     <p class="truncate text-xs text-slate-400">{{ auth('admin')->user()->email }}</p>
                     <form method="POST" action="{{ route('admin.logout') }}" class="mt-4">

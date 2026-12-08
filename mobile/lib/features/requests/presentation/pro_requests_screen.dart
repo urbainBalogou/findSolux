@@ -20,7 +20,10 @@ import 'widgets/contact_actions.dart';
 /// Demandes reçues par le garage (P5) et clients en contact (P6). Accepter
 /// une demande débite le portefeuille du prix d'acceptation.
 class ProRequestsScreen extends ConsumerStatefulWidget {
-  const ProRequestsScreen({super.key});
+  const ProRequestsScreen({super.key, this.contactRequestId});
+
+  /// Demande ouverte depuis une notification.
+  final String? contactRequestId;
 
   /// Rafraîchissement de secours, quand les notifications push manquent.
   static const refreshInterval = Duration(seconds: 30);
@@ -58,7 +61,9 @@ class _ProRequestsScreenState extends ConsumerState<ProRequestsScreen> {
         .teamMembership;
 
     return DefaultTabController(
+      key: ValueKey(widget.contactRequestId),
       length: 3,
+      initialIndex: widget.contactRequestId == null ? 0 : 1,
       child: Scaffold(
         appBar: AppBar(
           title: Text(membership?.businessName ?? 'Demandes'),

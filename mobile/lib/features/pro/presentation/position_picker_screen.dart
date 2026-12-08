@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../core/maps/native_map.dart';
+import '../../../core/theme/map_styles.dart';
 
 /// Ajustement manuel de la position du garage : la carte glisse sous un
 /// repère fixe au centre. Renvoie la position choisie, ou null si annulé.
@@ -40,6 +41,9 @@ class _PositionPickerScreenState extends ConsumerState<PositionPickerScreen> {
           Positioned.fill(
             child: ref.watch(nativeMapEnabledProvider)
                 ? GoogleMap(
+                    style: !_satellite && theme.brightness == Brightness.dark
+                        ? AppMapStyles.dark
+                        : null,
                     initialCameraPosition: CameraPosition(
                       target: widget.initial,
                       zoom: 18,
@@ -50,7 +54,7 @@ class _PositionPickerScreenState extends ConsumerState<PositionPickerScreen> {
                     myLocationButtonEnabled: false,
                     onCameraMove: (position) => _target = position.target,
                   )
-                : const ColoredBox(color: Color(0xFFE8EAE6)),
+                : ColoredBox(color: theme.colorScheme.surfaceContainer),
           ),
           // Pointe du repère au centre exact de la carte.
           IgnorePointer(

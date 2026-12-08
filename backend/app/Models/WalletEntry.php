@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'wallet_id', 'type', 'direction', 'amount_xof', 'balance_after_xof',
     'reference', 'description',
+    'adjusted_by_admin_id',
 ])]
 class WalletEntry extends Model
 {
@@ -23,6 +24,12 @@ class WalletEntry extends Model
     public function wallet(): BelongsTo
     {
         return $this->belongsTo(Wallet::class);
+    }
+
+    /** @return BelongsTo<Admin, $this> */
+    public function adjustedBy(): BelongsTo
+    {
+        return $this->belongsTo(Admin::class, 'adjusted_by_admin_id');
     }
 
     protected function casts(): array

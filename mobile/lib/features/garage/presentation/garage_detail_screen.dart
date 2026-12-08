@@ -19,8 +19,7 @@ import '../data/garage_repository.dart';
 import '../domain/public_business.dart';
 import 'widgets/garage_badges.dart';
 
-/// Fiche publique d'un garage (C3) et contact direct (C4) : depuis la carte
-/// des résultats, deux appuis suffisent pour appeler.
+/// Fiche publique d'un garage et demande d'accès à ses coordonnées (C4).
 class GarageDetailScreen extends ConsumerStatefulWidget {
   const GarageDetailScreen({super.key, required this.slug});
 
@@ -31,6 +30,8 @@ class GarageDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _GarageDetailScreenState extends ConsumerState<GarageDetailScreen> {
+  bool _sendingContactRequest = false;
+
   @override
   void initState() {
     super.initState();
@@ -54,6 +55,7 @@ class _GarageDetailScreenState extends ConsumerState<GarageDetailScreen> {
   /// Demande de contact (C4) : le garage reçoit une alerte ; s'il accepte,
   /// son numéro s'affiche ici et dans « Mes garages ».
   Future<void> _requestContact() async {
+    if (_sendingContactRequest) return;
     if (ref.read(authControllerProvider).value == null) {
       await context.push(
         AppRoutes.loginLocation(from: AppRoutes.garage(widget.slug)),
@@ -61,22 +63,12 @@ class _GarageDetailScreenState extends ConsumerState<GarageDetailScreen> {
       return;
     }
 
-    final message = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      builder: (context) => const _ContactRequestSheet(),
-    );
-    if (message == null || !mounted) return;
-
-    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _sendingContactRequest = true);
     try {
-      await ref
-          .read(requestsRepositoryProvider)
-          .requestContact(
-            widget.slug,
-            message: message.isEmpty ? null : message,
-          );
-      messenger.showSnackBar(
+      await ref.read(requestsRepositoryProvider).requestContact(widget.slug);
+      if (!mounted) return;
+      ref.invalidate(myContactRequestsProvider);
+      ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
             'Demande envoyée. Vous serez prévenu dès que le garage répond.',
@@ -84,9 +76,16 @@ class _GarageDetailScreenState extends ConsumerState<GarageDetailScreen> {
         ),
       );
     } on ApiException catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.message)));
+    } finally {
+      if (mounted) {
+        ref.invalidate(garageDetailProvider(widget.slug));
+        setState(() => _sendingContactRequest = false);
+      }
     }
-    ref.invalidate(garageDetailProvider(widget.slug));
   }
 
   void _share(PublicBusiness garage, String? district) {
@@ -149,7 +148,8 @@ class _GarageDetailScreenState extends ConsumerState<GarageDetailScreen> {
                   ),
                   'WhatsApp ne s’est pas ouvert. Est-il installé sur ce téléphone ?',
                 ),
-          onRequestContact: _requestContact,
+          isSendingContactRequest: _sendingContactRequest,
+          onRequestContact: detail.isLoading ? null : _requestContact,
           onDirections: () => _contact(
             GarageEvent.directions,
             (launcher) =>
@@ -168,6 +168,7 @@ class _GarageDetail extends ConsumerWidget {
     required this.reference,
     required this.onCall,
     required this.onWhatsApp,
+    required this.isSendingContactRequest,
     required this.onRequestContact,
     required this.onDirections,
   });
@@ -178,7 +179,8 @@ class _GarageDetail extends ConsumerWidget {
   /// Null tant que le client n'est pas en contact avec le garage.
   final VoidCallback? onCall;
   final VoidCallback? onWhatsApp;
-  final VoidCallback onRequestContact;
+  final bool isSendingContactRequest;
+  final VoidCallback? onRequestContact;
   final VoidCallback onDirections;
 
   @override
@@ -233,6 +235,7 @@ class _GarageDetail extends ConsumerWidget {
         else
           _ContactRequestButtons(
             isPending: garage.hasPendingContactRequest,
+            isSending: isSendingContactRequest,
             onRequestContact: onRequestContact,
             onDirections: onDirections,
           ),
@@ -342,12 +345,14 @@ class _ContactButtons extends StatelessWidget {
 class _ContactRequestButtons extends StatelessWidget {
   const _ContactRequestButtons({
     required this.isPending,
+    required this.isSending,
     required this.onRequestContact,
     required this.onDirections,
   });
 
   final bool isPending;
-  final VoidCallback onRequestContact;
+  final bool isSending;
+  final VoidCallback? onRequestContact;
   final VoidCallback onDirections;
 
   @override
@@ -361,10 +366,14 @@ class _ContactRequestButtons extends StatelessWidget {
             Expanded(
               flex: 2,
               child: FilledButton.icon(
-                onPressed: isPending ? null : onRequestContact,
+                onPressed: isPending || isSending ? null : onRequestContact,
                 icon: Icon(isPending ? Icons.hourglass_top : Icons.call),
                 label: Text(
-                  isPending ? 'Demande envoyée' : 'Demander le contact',
+                  isPending
+                      ? 'Demande envoyée'
+                      : isSending
+                      ? 'Envoi en cours…'
+                      : 'Contacter',
                 ),
                 style: FilledButton.styleFrom(minimumSize: height),
               ),
@@ -383,68 +392,11 @@ class _ContactRequestButtons extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           isPending
-              ? 'Le garage a reçu votre demande. Son numéro s’affichera ici dès qu’il l’accepte.'
+              ? 'Vous pourrez contacter le garage dès qu’il aura accepté votre demande.'
               : 'Le garage reçoit une alerte. S’il accepte, vous obtenez son numéro pour l’appeler ou lui écrire sur WhatsApp.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
       ],
-    );
-  }
-}
-
-/// Message facultatif joint à la demande de contact. Renvoie le texte saisi
-/// (éventuellement vide), ou null si le client renonce.
-class _ContactRequestSheet extends StatefulWidget {
-  const _ContactRequestSheet();
-
-  @override
-  State<_ContactRequestSheet> createState() => _ContactRequestSheetState();
-}
-
-class _ContactRequestSheetState extends State<_ContactRequestSheet> {
-  final _message = TextEditingController();
-
-  @override
-  void dispose() {
-    _message.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        16,
-        16,
-        16 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Demander le contact',
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _message,
-            maxLength: 500,
-            maxLines: 3,
-            decoration: const InputDecoration(
-              labelText: 'Votre besoin (facultatif)',
-              hintText: 'Ex. : vidange de ma moto demain matin',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 8),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, _message.text.trim()),
-            child: const Text('Envoyer la demande'),
-          ),
-        ],
-      ),
     );
   }
 }

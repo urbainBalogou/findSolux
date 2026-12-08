@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Models\Admin;
 use App\Services\Auth\GoogleIdTokenVerifier;
 use App\Services\Places\GooglePlaces;
 use App\Services\Push\PushSender;
@@ -10,6 +11,7 @@ use App\Services\Push\Senders\FcmPushSender;
 use App\Services\Push\Senders\LogPushSender;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -49,6 +51,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Gate::define('manage-platform-records', function (Admin $admin): bool {
+            $email = Str::lower(trim((string) config('auth.management_email')));
+
+            return $email !== '' && Str::lower($admin->email) === $email;
+        });
+
         // Limites par adresse IP volontairement larges : les opérateurs mobiles
         // partagent une même IP entre de nombreux abonnés (CGNAT).
         RateLimiter::for('google-sign-in', fn (Request $request) => Limit::perMinute(30)->by($request->ip()));

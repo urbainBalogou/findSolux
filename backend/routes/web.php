@@ -1,12 +1,15 @@
 <?php
 
 use App\Http\Controllers\Admin\BusinessController;
+use App\Http\Controllers\Admin\BusinessProfileController;
 use App\Http\Controllers\Admin\BusinessPromotionController;
 use App\Http\Controllers\Admin\CommercialOfferController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\PlatformSettingController;
 use App\Http\Controllers\Admin\RequestAcceptancePriceController;
 use App\Http\Controllers\Admin\SessionController;
+use App\Http\Controllers\Admin\UserController;
+use App\Http\Controllers\Admin\WalletController;
 use App\Http\Controllers\GaragePageController;
 use App\Models\CommercialOffer;
 use Illuminate\Support\Facades\Route;
@@ -40,6 +43,22 @@ Route::prefix('admin')->name('admin.')->group(function () {
             ->only(['index', 'store', 'update', 'destroy']);
         Route::get('/garages', [BusinessController::class, 'index'])->name('businesses.index');
         Route::post('/garages/{business}/offres', [BusinessController::class, 'grant'])->name('businesses.grant');
+        Route::middleware('can:manage-platform-records')->group(function () {
+            Route::resource('garages', BusinessController::class)->parameters(['garages' => 'business'])
+                ->names('businesses')->only(['create', 'store', 'edit', 'update', 'destroy']);
+            Route::put('/garages/{business}/horaires', [BusinessProfileController::class, 'hours'])->name('businesses.hours');
+            Route::put('/garages/{business}/services', [BusinessProfileController::class, 'services'])->name('businesses.services');
+            Route::post('/garages/{business}/photos', [BusinessProfileController::class, 'storePhoto'])->name('businesses.photos.store');
+            Route::patch('/garages/{business}/photos/{photo}', [BusinessProfileController::class, 'primaryPhoto'])->whereNumber('photo')->name('businesses.photos.primary');
+            Route::delete('/garages/{business}/photos/{photo}', [BusinessProfileController::class, 'destroyPhoto'])->whereNumber('photo')->name('businesses.photos.destroy');
+
+            Route::resource('utilisateurs', UserController::class)->parameters(['utilisateurs' => 'user'])
+                ->names('users')->except('show');
+            Route::patch('/utilisateurs/{user}/reactiver', [UserController::class, 'restore'])->name('users.restore');
+            Route::resource('portefeuilles', WalletController::class)->parameters(['portefeuilles' => 'wallet'])
+                ->names('wallets')->except(['create', 'show']);
+            Route::post('/portefeuilles/{wallet}/ajustements', [WalletController::class, 'adjust'])->name('wallets.adjust');
+        });
         Route::get('/parametres', [PlatformSettingController::class, 'edit'])->name('settings.edit');
         Route::put('/parametres', [PlatformSettingController::class, 'update'])->name('settings.update');
     });

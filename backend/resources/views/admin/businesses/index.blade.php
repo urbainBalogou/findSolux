@@ -13,6 +13,9 @@
             <input name="q" type="search" value="{{ $search }}" placeholder="Nom ou numéro" class="w-56 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-amber-500 focus:ring-4 focus:ring-amber-100">
             <button class="rounded-xl bg-slate-950 px-4 text-sm font-bold text-white">Chercher</button>
         </form>
+        @can('manage-platform-records')
+            <a href="{{ route('admin.businesses.create') }}" class="shrink-0 rounded-xl bg-amber-400 px-4 py-2.5 text-center text-sm font-bold text-slate-950">Ajouter un garage</a>
+        @endcan
     </header>
 
     <section class="mt-8 grid gap-4">
@@ -25,8 +28,14 @@
                     <div>
                         <h2 class="font-bold text-slate-950">{{ $business->name }}</h2>
                         <p class="text-sm text-slate-500">{{ $business->district->name }} · {{ \App\Support\PhoneNumber::display($business->phone) }}</p>
+                        @can('manage-platform-records')
+                            <a href="{{ route('admin.businesses.edit', $business) }}" class="mt-2 inline-block text-sm font-semibold underline">Gérer la fiche</a>
+                        @endcan
                     </div>
                     <div class="flex flex-wrap gap-2 text-xs font-bold">
+                        @if ($business->status === \App\Enums\BusinessStatus::Suspended)
+                            <span class="rounded-full bg-slate-200 px-3 py-1 text-slate-700">Retiré de l’annuaire</span>
+                        @endif
                         <span @class([
                             'rounded-full px-3 py-1',
                             'bg-emerald-100 text-emerald-800' => $isMember,

@@ -95,6 +95,7 @@ class GoogleIdTokenVerifier
             subject: $claims['sub'],
             email: $claims['email'],
             name: $name === '' ? null : mb_substr($name, 0, 100),
+            hostedDomain: is_string($claims['hd'] ?? null) ? $claims['hd'] : null,
         );
     }
 

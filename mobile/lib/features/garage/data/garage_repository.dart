@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/device/device_id.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
+import '../../auth/application/auth_controller.dart';
 import '../domain/public_business.dart';
 
 /// Fiches publiques et statistiques. Lève [ApiException] en cas d'échec.
@@ -40,9 +41,16 @@ final garageRepositoryProvider = Provider<GarageRepository>(
 );
 
 final garageDetailProvider = FutureProvider.autoDispose
-    .family<PublicBusiness, String>(
-      (ref, slug) => ref.watch(garageRepositoryProvider).fetch(slug),
-    );
+    .family<PublicBusiness, String>((ref, slug) async {
+      ref.watch(authControllerProvider.select((auth) => auth.value?.user.id));
+      final garage = await ref.watch(garageRepositoryProvider).fetch(slug);
+      if (ref.mounted && garage.hasPendingContactRequest) {
+        // La fiche se met aussi à jour si la notification push n'arrive pas.
+        final refresh = Timer(const Duration(seconds: 15), ref.invalidateSelf);
+        ref.onDispose(refresh.cancel);
+      }
+      return garage;
+    });
 
 /// Envoi des vues et des clics, sans faire attendre le client : un échec
 /// (réseau coupé…) ne l'empêche jamais d'appeler le garage.

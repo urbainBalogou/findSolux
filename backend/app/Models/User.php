@@ -105,6 +105,7 @@ class User extends Authenticatable
     {
         return [
             'last_seen_at' => 'datetime',
+            'disabled_at' => 'datetime',
             'password' => 'hashed',
         ];
     }
